@@ -8,8 +8,8 @@ dependencies = {
     ),
     "ssh": (
         repo_url="https://github.com/actonlang/acton-ssh",
-        url="https://github.com/actonlang/acton-ssh/archive/5ebd8f03b9d479c23514dbada987e27cb761b2d4.zip",
-        hash="N-V-__8AABi0BwAW1qR0SUsniPryMdZfKBiCcrmjgc8Xr6be"
+        url="https://github.com/actonlang/acton-ssh/archive/7ae7db90f0549290791f2e329b2657fb601bf7f6.zip",
+        hash="N-V-__8AAFn5BwC80xlI4xYx0IrjEurKWEuX9e4A7Q04iEg5"
     )
 }
 zig_dependencies = {}
