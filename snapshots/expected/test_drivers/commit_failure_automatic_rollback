@@ -4,5 +4,6 @@ user@device# set invalid config
 user@device# commit
 error: commit failed - invalid configuration
 user@device# rollback
-user@device# 
+user@device# exit
+user@device>
 commands:['configure', 'set invalid config', 'commit', 'rollback', 'exit']
