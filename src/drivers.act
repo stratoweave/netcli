@@ -56,7 +56,7 @@ class BaseDriver(Driver):
     _command_callback: ?action(err: ?Exception, response: ?str) -> None
     _config_callback: ?action(err: ?Exception, session_log: str) -> None
     _config_commands: list[str]
-    _pending_commit_commands: list[str]
+    _pending_config_commands: list[str]
     _rollback_commits: int
     _init_commands: list[str]
 
@@ -71,7 +71,7 @@ class BaseDriver(Driver):
         self._command_callback = None
         self._config_callback = None
         self._config_commands = []
-        self._pending_commit_commands = []
+        self._pending_config_commands = []
         self._rollback_commits = 0
         self._init_commands = []
 
@@ -161,7 +161,7 @@ class BaseDriver(Driver):
         if config_callback is not None:
             self._config_callback = None
             self._config_commands = []
-            self._pending_commit_commands = []
+            self._pending_config_commands = []
             config_callback(error, self._session_log)
 
     def handle_data(self, data: bytes) -> None:
@@ -237,9 +237,9 @@ class BaseDriver(Driver):
             else:
                 # No config commands, go straight to commit
                 self._transition_to_state(DRIVER_STATE_COMMITTING)
-                self._pending_commit_commands = self._get_commit_commands().copy()
-                if len(self._pending_commit_commands) > 0:
-                    cmd = self._pending_commit_commands.pop(0)
+                self._pending_config_commands = self._get_commit_commands().copy()
+                if len(self._pending_config_commands) > 0:
+                    cmd = self._pending_config_commands.pop(0)
                     self._send_command(cmd)
             self._output_buffer = ""
 
@@ -257,9 +257,9 @@ class BaseDriver(Driver):
             else:
                 # All config commands sent, proceed to commit
                 self._transition_to_state(DRIVER_STATE_COMMITTING)
-                self._pending_commit_commands = self._get_commit_commands().copy()
-                if len(self._pending_commit_commands) > 0:
-                    cmd = self._pending_commit_commands.pop(0)
+                self._pending_config_commands = self._get_commit_commands().copy()
+                if len(self._pending_config_commands) > 0:
+                    cmd = self._pending_config_commands.pop(0)
                     self._send_command(cmd)
                 self._output_buffer = ""
 
@@ -267,12 +267,12 @@ class BaseDriver(Driver):
             # Check if commit succeeded or failed
             if self._commit_failed(self._output_buffer):
                 # Commit failed - trigger abort/rollback
-                self._pending_commit_commands = []
+                self._pending_config_commands = []
                 self._handle_configuration_failure()
                 self._output_buffer = ""
-            elif len(self._pending_commit_commands) > 0:
+            elif len(self._pending_config_commands) > 0:
                 # Send next commit-phase command (e.g. exit/end/write memory)
-                cmd = self._pending_commit_commands.pop(0)
+                cmd = self._pending_config_commands.pop(0)
                 self._send_command(cmd)
                 self._output_buffer = ""
             else:
@@ -282,11 +282,17 @@ class BaseDriver(Driver):
                     self._config_callback = None
                     config_callback(None, self._session_log)
 
-                self._pending_commit_commands = []
+                self._pending_config_commands = []
                 self._transition_to_state(DRIVER_STATE_READY)
                 self._output_buffer = ""
 
         elif self._state == DRIVER_STATE_ABORTING_CONFIG:
+            self._output_buffer = ""
+            if len(self._pending_config_commands) > 0:
+                # The next operation must wait for the full abort sequence.
+                self._send_command(self._pending_config_commands.pop(0))
+                return
+
             # Configuration aborted successfully
             config_callback = self._config_callback
             if config_callback is not None:
@@ -296,7 +302,6 @@ class BaseDriver(Driver):
                 self._config_callback = None
 
             self._transition_to_state(DRIVER_STATE_READY)
-            self._output_buffer = ""
 
         elif self._state == DRIVER_STATE_ROLLING_BACK:
             # Rollback completed successfully
@@ -376,7 +381,7 @@ class BaseDriver(Driver):
 
         self._config_callback = cb
         self._config_commands = config.copy()
-        self._pending_commit_commands = []
+        self._pending_config_commands = []
         self._output_buffer = ""
         self._session_log = ""
 
@@ -400,13 +405,10 @@ class BaseDriver(Driver):
     def _handle_configuration_failure(self) -> None:
         """Handle configuration failure - platform specific behavior"""
         self.log.warning("Configuration failed, aborting configuration")
-        self._pending_commit_commands = []
+        self._pending_config_commands = self._get_abort_commands().copy()
         self._transition_to_state(DRIVER_STATE_ABORTING_CONFIG)
-
-        # Send device-specific abort commands
-        abort_cmds = self._get_abort_commands()
-        for cmd in abort_cmds:
-            self._send_command(cmd)
+        if len(self._pending_config_commands) > 0:
+            self._send_command(self._pending_config_commands.pop(0))
 
     def rollback_configuration(self, cb: action(err: ?Exception, session_log: str) -> None, commits_back: int) -> None:
         """Rollback to previous configuration"""

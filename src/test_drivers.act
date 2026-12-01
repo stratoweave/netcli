@@ -267,7 +267,7 @@ actor _test_commit_failure_automatic_rollback(t: testing.AsyncT):
 
             # Simulate rollback completion
             driver.handle_data(b"rollback\nuser@device# ")
-            driver.handle_data(b"exit\nuser@device> ")
+            driver.handle_data(b"exit\nuser@device>")
 
         def config_callback(err: ?Exception, session_log: str) -> None:
             if err is None:
@@ -311,8 +311,16 @@ actor _test_iosxr_commit_failure_staged_commit_flow(t: testing.AsyncT):
             # IOS XR commit failure - should trigger abort without sending "end" from commit phase
             driver.handle_data(b"commit\r\n% Failed to commit one or more configuration items during a pseudo-atomic operation. All changes made have been reverted. Please issue 'show configuration failed [inheritance]' from this session to view the errors\r\nRP/0/RP0/CPU0:ios(config)#")
 
-            # Simulate abort completion prompt
+            # Only the abort command has been sent. Wait for its response to exit.
+            if test_pipe.get_sent_commands() != ["configure terminal", "service-policy output FOOBAR", "commit", "abort"]:
+                t.failure(Exception("Expected the driver to wait for abort before sending end"))
+                return
+
             driver.handle_data(b"abort\r\nRP/0/RP0/CPU0:ios(config)#")
+            if driver.get_state() != drivers.DRIVER_STATE_ABORTING_CONFIG:
+                t.failure(Exception("Expected ABORTING_CONFIG until the last prompt"))
+                return
+            driver.handle_data(b"end\r\nRP/0/RP0/CPU0:ios#")
 
         def config_callback(err: ?Exception, session_log: str) -> None:
             if err is None:
