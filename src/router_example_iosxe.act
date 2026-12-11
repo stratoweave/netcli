@@ -15,7 +15,7 @@ actor IOSXEExample(connect_cap, on_done, username: str, password: str, address: 
     log_handler = logging.Handler("iosxe_router_example")
     var client: ?router_client.Client = None
 
-    def on_command_result(next):
+    def command_finished(next):
         def wrap(err: ?Exception, response: ?str):
             """Handle command execution results"""
             if err is not None:
@@ -25,13 +25,13 @@ actor IOSXEExample(connect_cap, on_done, username: str, password: str, address: 
             next()
         return wrap
 
-    def on_config_success(response: str) -> None:
+    def config_committed(response: str) -> None:
         """Handle successful configuration"""
         print("Configuration applied and saved successfully:", response)
         # Proceed to show configuration after successful apply
         show_config()
 
-    def on_config_error(err: Exception, response: str) -> None:
+    def config_failed(err: Exception, response: str) -> None:
         """Handle configuration errors"""
         print("Configuration failed:", str(err))
         if len(response) > 0:
@@ -54,11 +54,11 @@ actor IOSXEExample(connect_cap, on_done, username: str, password: str, address: 
             username=username,
             password=password,
             device_type="cisco_iosxe",
-            on_connect=on_connect,
+            on_connect=connected,
             log_handler=log_handler
         )
 
-    def on_connect(c: router_client.Client, err: ?Exception) -> None:
+    def connected(c: router_client.Client, err: ?Exception) -> None:
         """Start the example once the client is ready, stop on a connection error"""
         if err is not None:
             print("Connection failed:", str(err))
@@ -82,14 +82,14 @@ actor IOSXEExample(connect_cap, on_done, username: str, password: str, address: 
             ]
 
             # Use skip_pre_config=True since we're configuring archive itself
-            client.configure_and_commit(on_archive_configured, on_archive_config_error, archive_config, True)
+            client.configure_and_commit(archive_configured, archive_config_failed, archive_config, True)
 
-    def on_archive_configured(response: str) -> None:
+    def archive_configured(response: str) -> None:
         """Handle successful archive configuration"""
         print("Archive configured successfully")
         check_archive_config()
 
-    def on_archive_config_error(err: Exception, response: str) -> None:
+    def archive_config_failed(err: Exception, response: str) -> None:
         """Handle archive configuration error"""
         print("ERROR: Archive configuration failed:", str(err))
         print("Cannot continue without archive support")
@@ -99,9 +99,9 @@ actor IOSXEExample(connect_cap, on_done, username: str, password: str, address: 
         """Check if archive is configured on the device"""
         if client is not None:
             print("Verifying archive configuration...")
-            client.cmd(on_archive_check, "show archive")
+            client.cmd(archive_checked, "show archive")
 
-    def on_archive_check(err: ?Exception, response: ?str) -> None:
+    def archive_checked(err: ?Exception, response: ?str) -> None:
         """Check archive configuration result"""
         if err is not None:
             print("Archive check failed:", str(err))
@@ -122,13 +122,13 @@ actor IOSXEExample(connect_cap, on_done, username: str, password: str, address: 
         if client is not None:
             print("\n=== Executing show commands ===")
             print("Executing show version command...")
-            client.cmd(on_command_result(show_interfaces), "show version")
+            client.cmd(command_finished(show_interfaces), "show version")
 
     def show_interfaces() -> None:
         """Show interface status"""
         if client is not None:
             print("Executing show ip interface brief...")
-            client.cmd(on_command_result(execute_config), "show ip interface brief")
+            client.cmd(command_finished(execute_config), "show ip interface brief")
 
     def execute_config() -> None:
         """Execute configuration example"""
@@ -148,16 +148,16 @@ actor IOSXEExample(connect_cap, on_done, username: str, password: str, address: 
             for cmd in config_commands:
                 print(f"  {cmd}")
 
-            client.configure_and_commit(on_config_success, on_config_error, config_commands)
+            client.configure_and_commit(config_committed, config_failed, config_commands)
 
     def show_config():
         """Show current configuration"""
         if client is not None:
             print("\n=== Verifying configuration ===")
             print("Fetching current configuration...")
-            client.cmd(on_command_result(verify_interface_exists), "show running-config interface Loopback100")
+            client.cmd(command_finished(verify_interface_exists), "show running-config interface Loopback100")
 
-    def on_interface_check(err: ?Exception, response: ?str) -> None:
+    def interface_checked(err: ?Exception, response: ?str) -> None:
         """Handle interface verification results"""
         if err is not None:
             print("Interface check failed:", str(err))
@@ -174,7 +174,7 @@ actor IOSXEExample(connect_cap, on_done, username: str, password: str, address: 
         """Verify that Loopback100 interface exists after configuration"""
         if client is not None:
             print("\n=== Verifying Loopback100 interface exists ===")
-            client.cmd(on_interface_check, "show ip interface Loopback100")
+            client.cmd(interface_checked, "show ip interface Loopback100")
 
     def test_bad_config() -> None:
         """Test configuration error handling with automatic rollback"""
@@ -187,14 +187,14 @@ actor IOSXEExample(connect_cap, on_done, username: str, password: str, address: 
                 "ip address invalid.address"  # This will fail
             ]
 
-            client.configure_and_commit(on_bad_config_success, on_bad_config_error, bad_config)
+            client.configure_and_commit(bad_config_committed, bad_config_failed, bad_config)
 
-    def on_bad_config_success(response: str) -> None:
+    def bad_config_committed(response: str) -> None:
         """This should not be called for bad config"""
         print("ERROR: Bad configuration was accepted (unexpected):", response)
         test_rollback()  # Continue to rollback test anyway
 
-    def on_bad_config_error(err: Exception, response: str) -> None:
+    def bad_config_failed(err: Exception, response: str) -> None:
         """Expected error handler for bad configuration"""
         print("✓ Configuration error detected as expected:", str(err))
         if "rolled back" in str(err).lower():
@@ -203,7 +203,7 @@ actor IOSXEExample(connect_cap, on_done, username: str, password: str, address: 
             print("Error details:", response[:200])
         test_rollback()  # Proceed to rollback test
 
-    def on_rollback_result(err: ?Exception, session_log: str) -> None:
+    def rolled_back(err: ?Exception, session_log: str) -> None:
         """Handle rollback results"""
         if err is not None:
             print("Rollback failed:", str(err))
@@ -221,16 +221,16 @@ actor IOSXEExample(connect_cap, on_done, username: str, password: str, address: 
             print("\n=== Testing Explicit Rollback ===")
             print("Rolling back to remove Loopback100 configuration...")
             print("Note: This requires archive to be configured on the device")
-            client.rollback_commits(on_rollback_result, 1)
+            client.rollback_commits(rolled_back, 1)
 
     def show_config_after_rollback():
         """Show configuration after rollback to verify changes"""
         if client is not None:
             print("\n=== Verifying rollback results ===")
             print("Fetching configuration after rollback...")
-            client.cmd(on_command_result(verify_interface_removed), "show running-config interface Loopback100")
+            client.cmd(command_finished(verify_interface_removed), "show running-config interface Loopback100")
 
-    def on_interface_check_after_rollback(err: ?Exception, response: ?str) -> None:
+    def interface_checked_after_rollback(err: ?Exception, response: ?str) -> None:
         """Handle interface verification after rollback"""
         if err is not None:
             # In IOS XE, if interface doesn't exist, we might get an error
@@ -252,15 +252,15 @@ actor IOSXEExample(connect_cap, on_done, username: str, password: str, address: 
         """Verify that Loopback100 interface configuration is removed after rollback"""
         if client is not None:
             print("\n=== Final verification ===")
-            client.cmd(on_interface_check_after_rollback, "show ip interface Loopback100")
+            client.cmd(interface_checked_after_rollback, "show ip interface Loopback100")
 
     def show_archive_log() -> None:
         """Show archive log to see configuration changes"""
         if client is not None:
             print("\n=== Archive log ===")
-            client.cmd(on_archive_log, "show archive log config all")
+            client.cmd(archive_log_received, "show archive log config all")
 
-    def on_archive_log(err: ?Exception, response: ?str) -> None:
+    def archive_log_received(err: ?Exception, response: ?str) -> None:
         """Handle archive log output"""
         if err is not None:
             print("Could not fetch archive log:", str(err))
@@ -280,17 +280,17 @@ actor IOSXEExample(connect_cap, on_done, username: str, password: str, address: 
         if c is not None and c.is_connected():
             print("\n=== Removing archive configuration ===")
             # Use skip_pre_config=True since we're removing archive itself
-            c.configure_and_commit(on_archive_removed, on_archive_remove_error, ["no archive"], True)
+            c.configure_and_commit(archive_removed, archive_remove_failed, ["no archive"], True)
         else:
             print("Client not connected for archive removal")
             cleanup()
 
-    def on_archive_removed(response: str) -> None:
+    def archive_removed(response: str) -> None:
         """Handle successful archive removal"""
         print("Archive configuration removed")
         cleanup()
 
-    def on_archive_remove_error(err: Exception, response: str) -> None:
+    def archive_remove_failed(err: Exception, response: str) -> None:
         """Handle archive removal error"""
         print("ERROR: Archive removal failed:", str(err))
         cleanup()

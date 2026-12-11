@@ -55,7 +55,7 @@ actor MockCliServer(transport: pipe.Pipe,
             if len(command) > 0:
                 _dispatch_command(command)
 
-    def _on_pipe_event(err: ?Exception, data: ?bytes):
+    def _pipe_received(err: ?Exception, data: ?bytes):
         if data is not None:
             _buffer += data.decode()
             _process_buffer()
@@ -69,4 +69,4 @@ actor MockCliServer(transport: pipe.Pipe,
         send_prompt()
 
     def __startup__():
-        transport.read_cb(_on_pipe_event)
+        transport.read_cb(_pipe_received)
