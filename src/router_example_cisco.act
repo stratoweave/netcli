@@ -15,7 +15,7 @@ actor CiscoExample(connect_cap, on_done, username: str, password: str, address: 
     log_handler = logging.Handler("cisco_router_example")
     var client: ?router_client.Client = None
 
-    def on_command_result(next):
+    def command_finished(next):
         def wrap(err: ?Exception, response: ?str):
             """Handle command execution results"""
             if err is not None:
@@ -25,12 +25,12 @@ actor CiscoExample(connect_cap, on_done, username: str, password: str, address: 
             next()
         return wrap
 
-    def on_config_success(response: str) -> None:
+    def config_committed(response: str) -> None:
         """Handle successful configuration"""
         print("Configuration applied successfully:", response)
         show_config()
 
-    def on_config_error(err: Exception, response: str) -> None:
+    def config_failed(err: Exception, response: str) -> None:
         """Handle configuration errors"""
         print("Configuration failed:", str(err))
         if len(response) > 0:
@@ -49,18 +49,18 @@ actor CiscoExample(connect_cap, on_done, username: str, password: str, address: 
             username=username,
             password=password,
             device_type="cisco_iosxr",
-            on_connect=on_connect,
+            on_connect=connected,
             log_handler=log_handler
         )
 
-    def on_connect(c: router_client.Client, err: ?Exception) -> None:
+    def connected(c: router_client.Client, err: ?Exception) -> None:
         """Start the example once the client is ready, stop on a connection error"""
         if err is not None:
             print("Connection failed:", str(err))
             on_done(1)
             return
         print("Executing show version command...")
-        c.cmd(on_command_result(execute_config), "show version")
+        c.cmd(command_finished(execute_config), "show version")
 
     def execute_config() -> None:
         """Execute configuration example"""
@@ -71,15 +71,15 @@ actor CiscoExample(connect_cap, on_done, username: str, password: str, address: 
                 "description Test loopback",
                 "ipv4 address 1.1.1.1 255.255.255.255"
             ]
-            client.configure_and_commit(on_config_success, on_config_error, config_commands)
+            client.configure_and_commit(config_committed, config_failed, config_commands)
 
     def show_config():
         """Show current configuration"""
         if client is not None:
             print("Fetching current configuration...")
-            client.cmd(on_command_result(verify_interface_exists), "show running-config interface Loopback0")
+            client.cmd(command_finished(verify_interface_exists), "show running-config interface Loopback0")
 
-    def on_interface_check(err: ?Exception, response: ?str) -> None:
+    def interface_checked(err: ?Exception, response: ?str) -> None:
         """Handle interface verification results"""
         if err is not None:
             print("Interface check failed:", str(err))
@@ -96,9 +96,9 @@ actor CiscoExample(connect_cap, on_done, username: str, password: str, address: 
         """Verify that Loopback0 interface exists after commit"""
         if client is not None:
             print("=== Verifying Loopback0 interface exists ===")
-            client.cmd(on_interface_check, "show ipv4 interface Loopback0")
+            client.cmd(interface_checked, "show ipv4 interface Loopback0")
 
-    def on_rollback_result(err: ?Exception, session_log: str) -> None:
+    def rolled_back(err: ?Exception, session_log: str) -> None:
         """Handle rollback results"""
         if err is not None:
             print("Rollback failed:", str(err))
@@ -113,15 +113,15 @@ actor CiscoExample(connect_cap, on_done, username: str, password: str, address: 
         if client is not None:
             print("=== Testing Configuration Rollback ===")
             print("Rolling back 1 commit...")
-            client.rollback_commits(on_rollback_result, 1)
+            client.rollback_commits(rolled_back, 1)
 
     def show_config_after_rollback():
         """Show configuration after rollback to verify changes"""
         if client is not None:
             print("Fetching configuration after rollback...")
-            client.cmd(on_command_result(verify_interface_removed), "show running-config interface Loopback0")
+            client.cmd(command_finished(verify_interface_removed), "show running-config interface Loopback0")
 
-    def on_interface_check_after_rollback(err: ?Exception, response: ?str) -> None:
+    def interface_checked_after_rollback(err: ?Exception, response: ?str) -> None:
         """Handle interface verification after rollback"""
         if err is not None:
             print("Post-rollback interface check failed:", str(err))
@@ -139,7 +139,7 @@ actor CiscoExample(connect_cap, on_done, username: str, password: str, address: 
         """Verify that Loopback0 interface configuration is removed after rollback"""
         if client is not None:
             print("=== Verifying Loopback0 interface configuration removed ===")
-            client.cmd(on_interface_check_after_rollback, "show ipv4 interface Loopback0")
+            client.cmd(interface_checked_after_rollback, "show ipv4 interface Loopback0")
 
     def cleanup() -> None:
         """Clean up the example"""
